@@ -26,42 +26,79 @@
 // Image references, versions and URLs come from the Cup server and from Docker image labels,
 // which the image's author controls: everything inserted into innerHTML goes through
 // escapeHtml, every link through safeUrl.
-const HTML_ESCAPES = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
 
+// [SHARED:escape-html]
 /**
  * Escape a value for insertion into HTML content or a quoted attribute.
- * @param {*} value
- * @returns {string}
+ * @param {*} value - Value to escape
+ * @returns {string} Escaped string
  */
 function escapeHtml(value) {
-  return String(value ?? "").replace(
-    /[&<>"']/g,
-    (character) => HTML_ESCAPES[character],
-  );
+  const escapes = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  };
+  return String(value ?? "").replace(/[&<>"']/g, (char) => escapes[char]);
 }
+// [/SHARED:escape-html]
 
+// [SHARED:safe-url]
 /**
- * Return an absolute http(s) URL, escaped for an attribute.
- * @param {*} value
+ * Return an absolute http(s) URL, escaped for an attribute. Requires escapeHtml.
+ * @param {*} value - URL to check
  * @returns {string|null} null for javascript:, data:, relative or invalid URLs
  */
 function safeUrl(value) {
   if (!value) return null;
   try {
     const url = new URL(String(value));
-    return url.protocol === "http:" || url.protocol === "https:"
-      ? escapeHtml(url.href)
-      : null;
+    const isHttp = url.protocol === "http:" || url.protocol === "https:";
+    return isHttp ? escapeHtml(url.href) : null;
   } catch {
     return null;
   }
 }
+// [/SHARED:safe-url]
+
+// [SHARED:fire-config-changed]
+/**
+ * Fire the standard config-changed event so Lovelace picks up editor changes.
+ * @param {HTMLElement} element - Editor element
+ * @param {Object} config - New card configuration
+ */
+function fireConfigChanged(element, config) {
+  element.dispatchEvent(
+    new CustomEvent("config-changed", {
+      detail: { config },
+      bubbles: true,
+      composed: true,
+    }),
+  );
+}
+// [/SHARED:fire-config-changed]
+
+// [SHARED:card-frame-css]
+// Required title and footer rules of the card skeleton (see CLAUDE.md)
+const CARD_FRAME_CSS = `
+  .card-header { margin-block-start: 0; margin-block-end: 0; }
+  .card-header .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-content:has(.card-footer) { padding-bottom: 0; }
+  .card-footer:empty { padding-top: 5px; padding-bottom: 5px; }
+`;
+// [/SHARED:card-frame-css]
+
+// [SHARED:card-group-css]
+// Required collapsible group states (see CLAUDE.md)
+const CARD_GROUP_CSS = `
+  .group-block:first-child .group-title { margin-top: 0; }
+  .group-title:hover { color: var(--primary-text-color); }
+  .group-block.collapsed .group-chevron { transform: rotate(-90deg); }
+  .group-block.collapsed .group-body { display: none; }
+`;
+// [/SHARED:card-group-css]
 
 // [END:helpers]
 
@@ -240,6 +277,10 @@ class CupImagesCardEditor extends HTMLElement {
     this._domBuilt = false;
   }
 
+  /**
+   * Keep the selectors of the editor up to date.
+   * @param {Object} hass - Home Assistant object
+   */
   set hass(hass) {
     this._hass = hass;
     if (!this._domBuilt) return;
@@ -249,6 +290,10 @@ class CupImagesCardEditor extends HTMLElement {
     });
   }
 
+  /**
+   * Receive the card configuration, and build or refresh the editor.
+   * @param {Object} config - Card configuration
+   */
   setConfig(config) {
     // HA passes a frozen object - always shallow-copy to get a mutable one.
     if (!this._domBuilt) {
@@ -263,6 +308,9 @@ class CupImagesCardEditor extends HTMLElement {
 
   // ─── Build DOM once ─────────────────────────────────────────────────────────
 
+  /**
+   * Build the editor DOM once.
+   */
   _buildDOM() {
     this.shadowRoot.innerHTML = `
       <style>
@@ -446,6 +494,9 @@ class CupImagesCardEditor extends HTMLElement {
 
   // ─── Update values (no DOM rebuild) ─────────────────────────────────────────
 
+  /**
+   * Write the configuration values into the editor fields.
+   */
   _updateValues() {
     const cfg = this._config;
     const root = this.shadowRoot;
@@ -492,6 +543,9 @@ class CupImagesCardEditor extends HTMLElement {
 
   // ─── Listeners (attached once) ───────────────────────────────────────────────
 
+  /**
+   * Bind the listeners of the editor fields.
+   */
   _attachListeners() {
     const root = this.shadowRoot;
 
@@ -630,14 +684,11 @@ class CupImagesCardEditor extends HTMLElement {
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+  /**
+   * Send the new configuration to Lovelace.
+   */
   _fireConfig() {
-    this.dispatchEvent(
-      new CustomEvent("config-changed", {
-        detail: { config: this._config },
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    fireConfigChanged(this, this._config);
   }
 
   /**
@@ -712,6 +763,10 @@ class CupImagesCard extends HTMLElement {
     });
   }
 
+  /**
+   * Validate and store the card configuration.
+   * @param {Object} config - Card configuration
+   */
   setConfig(config) {
     if (!config.device_id) throw new Error("Please define a device_id.");
     // _preview is a stub-only flag used to render the card picker preview
@@ -729,6 +784,10 @@ class CupImagesCard extends HTMLElement {
     this._lastSnapshot = null;
   }
 
+  /**
+   * Receive the Home Assistant state, and render the card.
+   * @param {Object} hass - Home Assistant object
+   */
   set hass(hass) {
     this._hass = hass;
     if (!this._logoResolved) {
@@ -742,14 +801,25 @@ class CupImagesCard extends HTMLElement {
     this._render();
   }
 
+  /**
+   * @returns {number} Card height used by the Lovelace layout
+   */
   getCardSize() {
     return 3;
   }
 
+  /**
+   * @returns {HTMLElement} Visual editor of the card
+   */
   static getConfigElement() {
     return document.createElement("cup-component-card-editor");
   }
 
+  /**
+   * Default configuration used by the card picker.
+   * @param {Object} hass - Home Assistant object
+   * @returns {Object}
+   */
   static getStubConfig(hass) {
     // Auto-select the first cup_component device for the card picker preview
     const entity = Object.values(hass?.entities ?? {}).find(
@@ -784,6 +854,12 @@ class CupImagesCard extends HTMLElement {
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+  /**
+   * Whether a section must be shown collapsed.
+   * @param {string} key - Section key
+   * @param {number} count - Number of images in the section
+   * @returns {boolean}
+   */
   _isCollapsed(key, count) {
     const mode = this._config.collapsed ?? CONFIG.DEFAULTS.collapsed;
     if (mode === "always") return true;
@@ -895,6 +971,11 @@ class CupImagesCard extends HTMLElement {
       : CONFIG.TEXTS.lastCheckedUnknown;
   }
 
+  /**
+   * Section key of an image, from its update result.
+   * @param {Object} image
+   * @returns {string}
+   */
   _classifyImage(image) {
     const result = image?.result;
     if (result?.has_update === null || result?.has_update === undefined)
@@ -909,6 +990,10 @@ class CupImagesCard extends HTMLElement {
     return map[result?.info?.version_update_type] ?? "other_updates";
   }
 
+  /**
+   * Group the monitored images into the sections to display.
+   * @returns {Object[]}
+   */
   _resolveSections() {
     const sectionMap = Object.fromEntries(
       DEFAULT_SECTIONS.map((s) => [s.key, s]),
@@ -991,6 +1076,9 @@ class CupImagesCard extends HTMLElement {
 
   // ─── Render ──────────────────────────────────────────────────────────────────
 
+  /**
+   * Render the card.
+   */
   _render() {
     if (!this._hass || !this._config) return;
 
@@ -1011,8 +1099,7 @@ class CupImagesCard extends HTMLElement {
       this.shadowRoot.innerHTML = `
         <style>
           :host { display: block; }
-          .card-header { margin-block-start: 0; margin-block-end: 0; }
-          .card-header .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          ${CARD_FRAME_CSS}
 
           /* ── Hero: shared ── */
           .card-hero {
@@ -1061,13 +1148,10 @@ class CupImagesCard extends HTMLElement {
             color: var(--secondary-text-color);
             margin-top: 10px; margin-bottom: 0; cursor: pointer; user-select: none;
           }
-          .group-block:first-child .group-title { margin-top: 0; }
-          .group-title:hover { color: var(--primary-text-color); }
+          ${CARD_GROUP_CSS}
           .group-title .group-chevron { --mdc-icon-size: 16px; width: 16px; height: 16px; display: flex; transition: transform 0.2s ease; flex-shrink: 0; }
-          .group-block.collapsed .group-chevron { transform: rotate(-90deg); }
           .group-body { display: flex; flex-direction: column; gap: var(--ha-space-2); margin-top: 10px; }
-          .group-block.collapsed .group-pre-body,
-          .group-block.collapsed .group-body { display: none; }
+          .group-block.collapsed .group-pre-body { display: none; }
           .group-row {
             border-radius: 8px; overflow: hidden;
           }
@@ -1130,8 +1214,6 @@ class CupImagesCard extends HTMLElement {
           }
 
           /* ── Footer ── */
-          .card-content:has(.card-footer) { padding-bottom: 0; }
-          .card-footer:empty { padding-top: 5px; padding-bottom: 5px; }
           .card-footer {
             display: flex; align-items: center; justify-content: flex-end;
             padding: 0 0 6px; margin-top: var(--ha-space-1);
@@ -1245,6 +1327,10 @@ class CupImagesCard extends HTMLElement {
 
   // ─── Actions ──────────────────────────────────────────────────────────────────
 
+  /**
+   * Press the refresh button entity of the device, if it has one.
+   * @returns {Promise<void>}
+   */
   async _pressRefresh() {
     const entityId = this._resolveDeviceEntities()["action_refresh"];
     if (!entityId) return;
@@ -1348,7 +1434,7 @@ if (!window.customCards.some((card) => card.type === "cup-component-card")) {
 }
 
 console.info(
-  "%c 🐼 CUP-COMPONENT-CARD %c Version 1.90 ",
+  "%c 🐼 CUP-COMPONENT-CARD %c Version 1.94 ",
   "color: white; background: #2196f3; font-weight: 700;",
   "color: #2196f3; background: white; font-weight: 700;",
 );
