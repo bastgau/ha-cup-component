@@ -25,6 +25,16 @@ The following sensors are currently implemented :
     <img src="https://github.com/bastgau/ha-cup-component/blob/develop/img/release-v1.0.png?raw=true" width="600">
 </p>
 
+### Update entities
+
+The integration can also create one `update` entity per monitored image, so that each pending image update appears in **Settings > Updates**. This is off by default: turn on **Create an update entity for each image** when adding the integration, or later in its options. Turning it off removes these entities.
+
+- Images matching an exclusion pattern get no update entity.
+- An image checked on a Cup agent gets its own entity, named after the image and the agent.
+- The entity shows the current and new version, or the short digests for a digest update.
+- Cup does not provide release notes: the link is the project URL from the image's `org.opencontainers.image.url` label, when it has one.
+- Cup only checks for updates, so they cannot be installed from Home Assistant.
+
 ## Translation
 
 The integration is currently translated in few langages :
@@ -54,6 +64,16 @@ The integration is currently translated in few langages :
 4. Set up the integration using the UI:
 
 [![Add Integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=cup_component)
+
+## Lovelace card
+
+The integration ships its own Lovelace card, which lists every monitored image grouped by update type. It is loaded automatically: there is no dashboard resource to add. Add it from the card picker (**Cup Component Card**), or in YAML:
+
+```yaml
+type: custom:cup-component-card
+```
+
+If you added the card as a dashboard resource with an earlier version (for example `/local/cup-component-card.js`), remove that resource: it is no longer needed.
 
 ## Troubleshooting
 
